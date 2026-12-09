@@ -2,7 +2,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <iostream>
-#include <limits>
+#include <sstream>
 #include <string>
 #ifdef _WIN32
 #include <windows.h>
@@ -10,39 +10,62 @@
 
 using namespace std;
 
-int enter(int low, int high)
+bool positiveNumber(const string& text, int& value)
 {
+    istringstream input(text);
+    int number;
+    char extra;
+    if (!(input >> number) || number < 1 || input >> extra)
+        return false;
+    value = number;
+    return true;
+}
+
+int enter(const string& prompt, int maximum = 0)
+{
+    string line;
     int value;
-    while (true)
-    {
-        if (cin >> value && value >= low && value <= high)
-            return value;
-        if (cin.eof())
+    while (true) {
+        cout << prompt;
+        if (!getline(cin, line))
             exit(0);
-        cin.clear();
-        cin.ignore(numeric_limits<streamsize>::max(), '\n');
-        cout << "Введите целое число от " << low << " до " << high << ": ";
+        if (positiveNumber(line, value) && (maximum == 0 || value <= maximum))
+            return value;
+        cout << "Недопустимое значение. Повторите ввод.\n";
     }
 }
 
-void showGraph(int n, int start, bool weighted, bool directed)
-{
-    Matrix graph = generateGraph(n, weighted, directed);
-    cout << '\n' << (directed ? "Ориентированный" : "Неориентированный")
-         << (weighted ? " взвешенный граф\n" : " невзвешенный граф\n");
-    cout << "Матрица смежности:\n";
-    printMatrix(graph);
+struct Options {
+    bool weighted = true;
+    bool directed = false;
+    int vertices = 5;
+    int start = 1;
+};
 
-    cout << "Порядок обхода из вершины " << start + 1 << ":";
-    Distances first = BFSD(graph, start, false);
-    cout << "\nДлины первых найденных путей:";
-    for (long long d : first)
-        cout << ' ' << d;
-    cout << "\nКратчайшие расстояния (-1 означает, что пути нет):";
-    for (long long d : BFSD(graph, start, true))
-        cout << ' ' << d;
-    cout << '\n';
-    printMetrics(graph);
+bool readOptions(int argc, char* argv[], Options& options)
+{
+    bool gotVertices = false, gotStart = false;
+    for (int i = 1; i < argc; ++i) {
+        string arg = argv[i];
+        if (arg == "weighted" || arg == "unweighted")
+            options.weighted = arg == "weighted";
+        else if (arg == "directed" || arg == "undirected")
+            options.directed = arg == "directed";
+        else if (arg == "--vertices" || arg == "--start") {
+            bool isSize = arg == "--vertices";
+            bool& supplied = isSize ? gotVertices : gotStart;
+            if (supplied || ++i == argc ||
+                !positiveNumber(argv[i], isSize ? options.vertices : options.start))
+                return false;
+            supplied = true;
+        } else if (!gotVertices && positiveNumber(arg, options.vertices))
+            gotVertices = true;
+        else if (!gotStart && positiveNumber(arg, options.start))
+            gotStart = true;
+        else
+            return false;
+    }
+    return options.start <= options.vertices;
 }
 
 int main(int argc, char* argv[])
@@ -50,27 +73,36 @@ int main(int argc, char* argv[])
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
 #endif
-    bool weighted = true;
-    bool directed = false;
-    if (argc != 1)
-    {
-        if (argc != 3 || (string(argv[1]) != "weighted" && string(argv[1]) != "unweighted")
-            || (string(argv[2]) != "directed" && string(argv[2]) != "undirected"))
-        {
-            cerr << "Запуск: lab10 [weighted|unweighted directed|undirected]\n";
-            return 1;
-        }
-        weighted = string(argv[1]) == "weighted";
-        directed = string(argv[2]) == "directed";
+    Options options;
+    bool interactive = argc == 1;
+    if (interactive) {
+        options.weighted = enter("Вес графа (1 - взвешенный, 2 - невзвешенный): ", 2) == 1;
+        options.directed = enter("Ориентация (1 - неориентированный, 2 - ориентированный): ", 2) == 2;
+        options.vertices = enter("Количество вершин: ");
+    } else if (!readOptions(argc, argv, options)) {
+        cerr << "Запуск: lab10 [weighted|unweighted] [directed|undirected] [N] [S]\n"
+                "Числа можно указать отдельно: --vertices N и --start S.\n"
+                "По умолчанию: weighted undirected 5 1. Требуется 1 <= S <= N.\n";
+        return 1;
     }
 
     srand(static_cast<unsigned>(time(nullptr)));
-    cout << "Введите количество вершин: ";
-    int n = enter(1, numeric_limits<int>::max());
-    cout << "Введите начальную вершину (от 1 до " << n << "): ";
-    int start = enter(1, n) - 1;
-    showGraph(n, start, weighted, directed);
-    if (argc == 1)
-        showGraph(n, start, true, true);
+    Matrix graph = generateGraph(options.vertices, options.weighted, options.directed);
+    cout << (options.directed ? "Ориентированный" : "Неориентированный")
+         << (options.weighted ? " взвешенный граф\n" : " невзвешенный граф\n");
+    cout << "Матрица смежности:\n";
+    printMatrix(graph);
+    if (interactive)
+        options.start = enter("Начальная вершина (1.." + to_string(options.vertices) + "): ", options.vertices);
+
+    int start = options.start - 1;
+    cout << "Порядок обхода из вершины " << options.start << ":";
+    Distances first = BFSD(graph, start, false);
+    cout << "\nДлины первых найденных путей:";
+    for (long long d : first) cout << ' ' << d;
+    cout << "\nКратчайшие расстояния из вершины " << options.start << ":";
+    for (long long d : BFSD(graph, start, true)) cout << ' ' << d;
+    cout << '\n';
+    printMetrics(graph);
     return 0;
 }

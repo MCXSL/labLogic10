@@ -12,7 +12,6 @@ elseif(MINGW)
     if(runtime_dlls)
         add_custom_command(TARGET lab10 POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    ${runtime_dlls} "$<TARGET_FILE_DIR:lab10>"
-            VERBATIM)
+                    ${runtime_dlls} "$<TARGET_FILE_DIR:lab10>" VERBATIM)
     endif()
 endif()
